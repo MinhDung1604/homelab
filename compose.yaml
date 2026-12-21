@@ -1,0 +1,11 @@
+services:
+  reader:
+    build: ../project/reader
+    ports:
+      - "127.0.0.1:8000:8000"      # only this machine; Tailscale Serve will forward here
+    environment:
+      MANGA_DIR: /library          # must match the right side of the mount below
+      OPENAPI_URL: ""              # hide /docs, same as reader's local .env
+    volumes:
+      - ${DATA_DIR:?set DATA_DIR in .env}/manga:/library:ro
+    restart: unless-stopped
