@@ -9,3 +9,19 @@ services:
     volumes:
       - ${DATA_DIR:?set DATA_DIR in .env}/manga:/library:ro
     restart: unless-stopped
+
+  fileshare:
+    build: ../project/fileshare
+    ports:
+      - "127.0.0.1:8001:8000"      # private: Tailscale Serve (tailnet only) will forward here
+    environment:
+      ASTRO_DIR: /data/astro
+    volumes:
+      - ${DATA_DIR:?set DATA_DIR in .env}/astro:/data/astro   # read-write: it saves photos
+    restart: unless-stopped
+    healthcheck:                   # slim image has no curl, so use Python
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
