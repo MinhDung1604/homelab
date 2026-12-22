@@ -32,7 +32,13 @@ flowchart LR
 ```
 
 - **No router ports are opened.** Containers publish only on `127.0.0.1`, so Tailscale is the only way in.
-- **Code and data are separate.** Images contain only code and dependencies. All data lives under one host folder (`DATA_DIR`), mounted into containers.
+- **Code and data are separate.** Images contain only code and dependencies. All data lives under one host folder (`DATA_DIR`), with one subfolder per service. Each container mounts only its own subfolder:
+
+```
+DATA_DIR/
+├── manga/   → reader     (/library, read-only)
+└── astro/   → fileshare  (/data/astro, read-write)
+```
 
 ## Design decisions
 
@@ -74,4 +80,5 @@ docker compose logs -f
 - [ ] Restore drill: prove data survives `docker compose down` and a full rebuild
 - [ ] Uptime monitoring, to publish real availability numbers
 - [ ] Automated, verified off-machine backups
+- [ ] Build images straight from the app repos' GitHub URLs, so a new machine needs only this repo
 - [ ] Move to a dedicated mini-PC
