@@ -2,7 +2,7 @@
 
 Personal services I build and self-host on my own hardware, run with Docker Compose and reached privately over Tailscale.
 
-It runs today on a Windows laptop (WSL2 + Docker Desktop). It's designed so that moving to a dedicated mini-PC means changing one line of config and copying one data folder.
+It runs on **supernova**, a Debian 13 desktop PC at home. It started on a Windows laptop (WSL2 + Docker Desktop). Moving it to the desktop took one changed config line and one copied data folder, because code and data are kept apart.
 
 ## Services
 
@@ -23,7 +23,7 @@ flowchart LR
     astro[("astro/")]
 
     user -- HTTPS --> ts
-    subgraph host ["Host (Docker Compose)"]
+    subgraph host ["supernova: Debian 13, Docker Compose"]
         ts -- "127.0.0.1:8000" --> reader
         ts -- "127.0.0.1:8001" --> fileshare
         reader -. "read-only" .-> manga
@@ -52,25 +52,38 @@ DATA_DIR/
 | Atomic uploads (temp file + rename on the same filesystem) | A dropped upload never leaves a half-written photo under a real name |
 | Uploads never overwrite (`M42.jpg` → `M42-1.jpg`) | Two photos with the same name both survive |
 | Health check on fileshare (`/health` checks the data folder is writable) | `docker compose ps` shows whether it can actually save, not just whether it's running |
-| Data on a separate drive from the OS virtual disk | Measured: the WSL virtual disk is 5× faster but lives on the system drive and never shrinks. Large media files are fine at 77 MB/s. |
+| Data folder created and `chown`ed to the container user before first start | Docker creates a missing bind-mount folder owned by root, and the non-root app then couldn't write to it |
 
-## Running it
+## Setting up a machine
 
-Expects the app repos next to this one:
-```
-project/reader/      git clone https://github.com/MinhDung1604/reader
-project/fileshare/   git clone https://github.com/MinhDung1604/FileSharer fileshare
-homelab/             this repo
-```
+Tested on Debian 13. Needs Docker Engine with the Compose plugin, git and rsync.
 
+**1. Code:** the app repos sit next to this one.
 ```bash
-cp .env.example .env          # set DATA_DIR, e.g. /srv/homelab-data
+mkdir -p ~/dev/project && cd ~/dev
+git clone https://github.com/MinhDung1604/reader      project/reader
+git clone https://github.com/MinhDung1604/FileSharer project/fileshare
+git clone https://github.com/MinhDung1604/homelab     homelab
+```
+
+**2. Data:** create the folder yourself and give it to uid 1000 (the containers' user).
+```bash
+sudo mkdir -p /srv/homelab-data/{manga,astro}
+sudo chown -R 1000:1000 /srv/homelab-data
+```
+If you skip this, Docker creates the folders owned by root, and fileshare reports `unhealthy` because it can't write.
+
+**3. Config and start**
+```bash
+cd ~/dev/homelab
+echo 'DATA_DIR=/srv/homelab-data' > .env     # see .env.example
 docker compose up -d --build
-docker compose ps             # fileshare should show (healthy)
+docker compose ps                            # fileshare: (healthy)
 docker compose logs -f
 ```
+`restart: unless-stopped` plus Docker enabled at boot (`systemctl enable docker`) brings both services back after a reboot.
 
-`DATA_DIR` must contain `manga/` and `astro/`.
+**Moving to another machine:** do steps 1–3, copy the data with `rsync -rt --info=progress2 <old>:/srv/homelab-data/ /srv/homelab-data/`, verify it with `--dry-run --checksum`, and start.
 
 ## Roadmap
 
@@ -79,6 +92,7 @@ docker compose logs -f
 - [ ] Tailscale: Funnel + password for reader, Serve (tailnet-only) for fileshare
 - [ ] Restore drill: prove data survives `docker compose down` and a full rebuild
 - [ ] Uptime monitoring, to publish real availability numbers
+- [ ] Add the homepage dashboard (running on its own today) as a service in this repo
 - [ ] Automated, verified off-machine backups
 - [ ] Build images straight from the app repos' GitHub URLs, so a new machine needs only this repo
-- [ ] Move to a dedicated mini-PC
+- [x] Move from a WSL2 laptop to a dedicated home server (supernova, a desktop PC)
