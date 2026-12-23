@@ -19,19 +19,23 @@ flowchart LR
     ts["Tailscale"]
     reader["reader"]
     fileshare["fileshare"]
+    homepage["homepage"]
     manga[("manga/")]
     astro[("astro/")]
+    hpconf[("homepage/config<br/>(in this repo)")]
 
     user -- HTTPS --> ts
     subgraph host ["supernova: Debian 13, Docker Compose"]
         ts -- "127.0.0.1:8000" --> reader
         ts -- "127.0.0.1:8001" --> fileshare
+        ts -- "Tailscale IP :3000" --> homepage
         reader -. "read-only" .-> manga
         fileshare -. "read-write" .-> astro
+        homepage -. "config" .-> hpconf
     end
 ```
 
-- **No router ports are opened.** Containers publish only on `127.0.0.1`, so Tailscale is the only way in.
+- **No router ports are opened.** reader and fileshare publish only on `127.0.0.1`; homepage binds to the Tailscale IP. Either way, only Tailscale can reach them.
 - **Code and data are separate.** Images contain only code and dependencies. All data lives under one host folder (`DATA_DIR`), with one subfolder per service. Each container mounts only its own subfolder:
 
 ```
@@ -53,6 +57,7 @@ DATA_DIR/
 | Uploads never overwrite (`M42.jpg` → `M42-1.jpg`) | Two photos with the same name both survive |
 | Health check on fileshare (`/health` checks the data folder is writable) | `docker compose ps` shows whether it can actually save, not just whether it's running |
 | Data folder created and `chown`ed to the container user before first start | Docker creates a missing bind-mount folder owned by root, and the non-root app then couldn't write to it |
+| Off-the-shelf images run as non-root via `PUID`/`PGID` | homepage's startup script switches from root to uid 1000 before starting the app |
 
 ## Setting up a machine
 
@@ -92,7 +97,7 @@ docker compose logs -f
 - [ ] Tailscale: Funnel + password for reader, Serve (tailnet-only) for fileshare
 - [ ] Restore drill: prove data survives `docker compose down` and a full rebuild
 - [ ] Uptime monitoring, to publish real availability numbers
-- [ ] Add the homepage dashboard (running on its own today) as a service in this repo
+- [x] Add the homepage dashboard as a service in this repo
 - [ ] Automated, verified off-machine backups
 - [ ] Build images straight from the app repos' GitHub URLs, so a new machine needs only this repo
 - [x] Move from a WSL2 laptop to a dedicated home server (supernova, a desktop PC)
