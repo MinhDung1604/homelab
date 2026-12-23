@@ -2,10 +2,10 @@ services:
   reader:
     build: ../project/reader
     ports:
-      - "127.0.0.1:8000:8000"      # only this machine; Tailscale Serve will forward here
+      - "127.0.0.1:8000:8000"      # only this machine; Tailscale Funnel (public, password) will forward here
     environment:
       MANGA_DIR: /library          # must match the right side of the mount below
-      OPENAPI_URL: ""              # hide /docs, same as reader's local .env
+      OPENAPI_URL: ""              # hide /docs
     volumes:
       - ${DATA_DIR:?set DATA_DIR in .env}/manga:/library:ro
     restart: unless-stopped
@@ -25,3 +25,15 @@ services:
       timeout: 5s
       retries: 3
       start_period: 5s
+
+  homepage:
+    image: ghcr.io/gethomepage/homepage:latest
+    ports:
+      - "100.107.146.14:3000:3000"   # Tailscale IP = tailnet only. Unify with the others in Step 4
+    environment:
+      HOMEPAGE_ALLOWED_HOSTS: 100.107.146.14:3000   # must match the address you open in the browser
+      PUID: 1000                   # run as uid 1000 (andy), not root
+      PGID: 1000
+    volumes:
+      - ./homepage/config:/app/config   # config lives in this repo, next to compose.yaml
+    restart: unless-stopped
