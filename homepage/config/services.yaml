@@ -2,17 +2,18 @@
 # For configuration options and examples, please see:
 # https://gethomepage.dev/configs/services/
 
-- My First Group:
-    - My First Service:
-        href: http://localhost/
-        description: Homepage is awesome
+- Entertainment:
+    - Jellyfin:
+        icon: jellyfin.png
+        href: https://{{HOMEPAGE_VAR_HOST}}:10000
+        description: Movies on supernova
+    - Reader:
+        icon: mdi-book-open-page-variant
+        href: https://{{HOMEPAGE_VAR_HOST}}
+        description: Manga and books
 
-- My Second Group:
-    - My Second Service:
-        href: http://localhost/
-        description: Homepage is the best
-
-- My Third Group:
-    - My Third Service:
-        href: http://localhost/
-        description: Homepage is 😎
+- Tools:
+    - Fileshare:
+        icon: mdi-camera
+        href: https://{{HOMEPAGE_VAR_HOST}}:8443/health
+        description: Photo uploads (link shows health)

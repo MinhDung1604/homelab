@@ -32,6 +32,7 @@ services:
       - "127.0.0.1:3000:3000"   
     environment:
       HOMEPAGE_ALLOWED_HOSTS: ${HOMEPAGE_HOST:?set HOMEPAGE_HOST in .env}  # must match the address you open in the browser
+      HOMEPAGE_VAR_HOST: ${TAILNET_HOST:?set TAILNET_HOST in .env}  # used in services.yaml links
       PUID: 1000                   # run as uid 1000 (andy), not root
       PGID: 1000
     volumes:
