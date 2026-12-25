@@ -2,62 +2,66 @@
 
 Personal services I build and self-host on my own hardware, run with Docker Compose and reached privately over Tailscale.
 
-It runs on **supernova**, a Debian 13 desktop PC at home. It started on a Windows laptop (WSL2 + Docker Desktop). Moving it to the desktop took one changed config line and one copied data folder, because code and data are kept apart.
+It runs on **supernova**, a Debian 13 desktop PC at home.
 
 ## Services
 
-| Service | What it does | Exposure | Data |
+All four are reached over HTTPS through [Tailscale Serve](https://tailscale.com/kb/1312/serve), from devices on my Tailscale network only. Nothing is public.
+
+| Service | What it does | Tailnet port → local port | Data |
 |---|---|---|---|
-| [reader](https://github.com/MinhDung1604/reader) | Web reader for my CBZ/PDF comic library (FastAPI) | Public over HTTPS, password-protected *(in progress)* | Library, mounted **read-only** |
-| [fileshare](https://github.com/MinhDung1604/FileSharer) | Upload endpoint for an iOS Shortcut that sends astrophotography from my phone (FastAPI) | Private: my Tailscale network only *(in progress)* | Photos, mounted **read-write** |
+| [reader](https://github.com/MinhDung1604/reader) | Web reader for my CBZ/PDF comic library (FastAPI) | 443 → 8000 | Library, mounted **read-only** |
+| [fileshare](https://github.com/MinhDung1604/FileSharer) | Upload endpoint for an iOS Shortcut that sends astrophotography from my phone (FastAPI) | 8443 → 8001 | Photos, mounted **read-write** |
+| [homepage](https://gethomepage.dev) | Dashboard linking to the other services | 3000 → 3000 | Config, kept in this repo |
+| [Jellyfin](https://jellyfin.org) | Media server | 10000 → 8096 | Movies, mounted **read-only** |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    user(["Phone / browser"])
-    ts["Tailscale"]
-    reader["reader"]
-    fileshare["fileshare"]
-    homepage["homepage"]
-    manga[("manga/")]
-    astro[("astro/")]
-    hpconf[("homepage/config<br/>(in this repo)")]
+    user(["Phone / browser<br/>on my tailnet"])
 
-    user -- HTTPS --> ts
-    subgraph host ["supernova: Debian 13, Docker Compose"]
-        ts -- "127.0.0.1:8000" --> reader
-        ts -- "127.0.0.1:8001" --> fileshare
-        ts -- "Tailscale IP :3000" --> homepage
-        reader -. "read-only" .-> manga
-        fileshare -. "read-write" .-> astro
-        homepage -. "config" .-> hpconf
+    subgraph host ["supernova: Debian 13"]
+        ts["Tailscale Serve<br/>(HTTPS ends here)"]
+        subgraph compose ["Docker Compose"]
+            reader["reader"]
+            fileshare["fileshare"]
+            homepage["homepage"]
+            jellyfin["jellyfin"]
+        end
+        manga[("manga/")]
+        astro[("astro/")]
+        movies[("movies/")]
     end
+
+    user -- "HTTPS" --> ts
+    ts -- "127.0.0.1:8000" --> reader
+    ts -- "127.0.0.1:8001" --> fileshare
+    ts -- "127.0.0.1:3000" --> homepage
+    ts -- "127.0.0.1:8096" --> jellyfin
+    reader -. "read-only" .-> manga
+    fileshare -. "read-write" .-> astro
+    jellyfin -. "read-only" .-> movies
 ```
 
-- **No router ports are opened.** reader and fileshare publish only on `127.0.0.1`; homepage binds to the Tailscale IP. Either way, only Tailscale can reach them.
-- **Code and data are separate.** Images contain only code and dependencies. All data lives under one host folder (`DATA_DIR`), with one subfolder per service. Each container mounts only its own subfolder:
+- **No router ports are opened.** Every service is published only on `127.0.0.1`; Tailscale Serve is the way in from other devices, and it handles the HTTPS certificates.
+- **Code and data are separate.** Images contain only code and dependencies. Libraries and uploads live under one host folder (`DATA_DIR`), and each container mounts only its own subfolder:
 
 ```
 DATA_DIR/
 ├── manga/   → reader     (/library, read-only)
-└── astro/   → fileshare  (/data/astro, read-write)
+├── astro/   → fileshare  (/data/astro, read-write)
+└── movies/  → jellyfin   (/media/movies, read-only)
 ```
 
 ## Design decisions
 
-| Decision | Why |
-|---|---|
-| Bind mounts scoped to one folder per service; `:ro` where the service only reads | A bug can only reach the folder it was given. `:ro` is enforced by the mount, even for root, unlike file permissions. |
-| Containers run as a non-root user | Root ignores file permissions |
-| Ports bound to `127.0.0.1`, not `0.0.0.0` | Not reachable from the local network, only through Tailscale |
-| Config through environment variables (`DATA_DIR`, `MANGA_DIR`, `ASTRO_DIR`) | The same image runs anywhere; the host supplies the paths |
-| Fail fast on bad config | A missing `DATA_DIR` stops Compose, and a missing upload folder stops fileshare at startup, so files never get silently written into a disposable container layer |
-| Atomic uploads (temp file + rename on the same filesystem) | A dropped upload never leaves a half-written photo under a real name |
-| Uploads never overwrite (`M42.jpg` → `M42-1.jpg`) | Two photos with the same name both survive |
-| Health check on fileshare (`/health` checks the data folder is writable) | `docker compose ps` shows whether it can actually save, not just whether it's running |
-| Data folder created and `chown`ed to the container user before first start | Docker creates a missing bind-mount folder owned by root, and the non-root app then couldn't write to it |
-| Off-the-shelf images run as non-root via `PUID`/`PGID` | homepage's startup script switches from root to uid 1000 before starting the app |
+- **Services are only reachable through Tailscale.** Each one listens on `127.0.0.1` on the server, so I don't open any router ports.
+- **A container only gets the folder it needs.** If an app only reads, like the comic reader, its folder is mounted read-only.
+- **Apps don't run as root.** If one has a bug or gets broken into, it can only do what a normal user can.
+- **A broken upload shouldn't leave a broken photo.** fileshare writes to a temporary file and renames it once it's complete. A duplicate name gets a number instead of replacing the old photo.
+- **If a setting is wrong, it fails at startup** instead of losing photos later.
+- **Code and data are kept apart.** Moving from my laptop to this server took one changed line and a copy of the data folder.
 
 ## Setting up a machine
 
@@ -73,7 +77,7 @@ git clone https://github.com/MinhDung1604/homelab     homelab
 
 **2. Data:** create the folder yourself and give it to uid 1000 (the containers' user).
 ```bash
-sudo mkdir -p /srv/homelab-data/{manga,astro}
+sudo mkdir -p /srv/homelab-data/{manga,astro,movies}
 sudo chown -R 1000:1000 /srv/homelab-data
 ```
 If you skip this, Docker creates the folders owned by root, and fileshare reports `unhealthy` because it can't write.
@@ -81,23 +85,34 @@ If you skip this, Docker creates the folders owned by root, and fileshare report
 **3. Config and start**
 ```bash
 cd ~/dev/homelab
-echo 'DATA_DIR=/srv/homelab-data' > .env     # see .env.example
+cp .env.example .env                         # then fill in all three values
+mkdir -p jellyfin/{config,cache}             # create these yourself, so root doesn't own them
 docker compose up -d --build
 docker compose ps                            # fileshare: (healthy)
 docker compose logs -f
 ```
-`restart: unless-stopped` plus Docker enabled at boot (`systemctl enable docker`) brings both services back after a reboot.
 
-**Moving to another machine:** do steps 1–3, copy the data with `rsync -rt --info=progress2 <old>:/srv/homelab-data/ /srv/homelab-data/`, verify it with `--dry-run --checksum`, and start.
+**4. Serve to your tailnet** (HTTPS certificates and MagicDNS must be enabled in the Tailscale admin console)
+```bash
+sudo tailscale serve --bg 8000                    # reader
+sudo tailscale serve --bg --https=3000 3000       # homepage
+sudo tailscale serve --bg --https=8443 8001       # fileshare
+sudo tailscale serve --bg --https=10000 8096      # jellyfin
+tailscale serve status                            # every entry: (tailnet only)
+```
+`restart: unless-stopped`, Docker enabled at boot (`systemctl enable docker`) and `serve --bg` are meant to bring everything back after a reboot.
+
+**Moving to another machine:** do steps 1–4, copy the data with `rsync -rt --info=progress2 <old>:/srv/homelab-data/ /srv/homelab-data/`, verify it with `--dry-run --checksum`, and start.
 
 ## Roadmap
 
-- [x] Containerize both services with Compose; read-only and read-write mounts
+- [x] Containerize reader and fileshare with Compose; read-only and read-write mounts
 - [x] Atomic uploads, fail-fast config, health check
-- [ ] Tailscale: Funnel + password for reader, Serve (tailnet-only) for fileshare
-- [ ] Restore drill: prove data survives `docker compose down` and a full rebuild
+- [x] Move from a WSL2 laptop to a dedicated home server (supernova, a desktop PC)
+- [x] Add homepage and Jellyfin as services
+- [x] Serve every service over HTTPS to my tailnet
+- [ ] Password for reader, then Tailscale Funnel so friends can read without installing Tailscale
+- [ ] Reboot test and restore drill: prove everything comes back and data survives a full rebuild
 - [ ] Uptime monitoring, to publish real availability numbers
-- [x] Add the homepage dashboard as a service in this repo
 - [ ] Automated, verified off-machine backups
 - [ ] Build images straight from the app repos' GitHub URLs, so a new machine needs only this repo
-- [x] Move from a WSL2 laptop to a dedicated home server (supernova, a desktop PC)
