@@ -37,3 +37,15 @@ services:
     volumes:
       - ./homepage/config:/app/config   # config lives in this repo, next to compose.yaml
     restart: unless-stopped
+  
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    user: "1000:1000"
+    ports:
+      - "127.0.0.1:8096:8096"
+    volumes:
+      - ./jellyfin/config:/config
+      - ./jellyfin/cache:/cache
+      - ${DATA_DIR:?set DATA_DIR in .env}/movies:/media/movies:ro
+    restart: unless-stopped
