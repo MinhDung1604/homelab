@@ -1,2 +1,5 @@
 .env
 homepage/config/logs/
+jellyfin/cache/
+jellyfin/config/
+
